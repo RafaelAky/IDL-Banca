@@ -25,7 +25,7 @@ window.IDL_BACKEND = {
 
 /* Endereço oficial do site: é para onde aponta o QR Code do telão,
    mesmo que o telão seja aberto por outro endereço. */
-window.IDL_SITE_URL = 'https://idl-banca.vercel.app';
+window.IDL_SITE_URL = 'https://trilhei.institutodentedeleao.com.br';
 
 /* ---------------------------------------------------------------------
    2. ACESSO DA ORGANIZAÇÃO E DA BANCA

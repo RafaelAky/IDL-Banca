@@ -57,7 +57,7 @@ Telas de QR para a mesa: `#/mesa` (banca), `#/mesa/decisao` (decisão final), `#
 Para exibir a palavra-chave do palco: `#/telao/SUAPALAVRA`.
 
 ## Prévia do link (WhatsApp)
-As tags do `index.html` já apontam para https://idl-banca.vercel.app. Se o endereço mudar, troque-o ali e em `IDL_SITE_URL` no `config.js`.
+As tags do `index.html` já apontam para https://trilhei.institutodentedeleao.com.br (o endereço antigo https://idl-banca.vercel.app continua funcionando). Se o endereço mudar, troque-o ali e em `IDL_SITE_URL` no `config.js`.
 
 ## Créditos
 `vendor/qrcode.js` — QR Code Generator, © Kazuhiko Arase, licença MIT.
