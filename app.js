@@ -1188,10 +1188,10 @@
 
     var retroPh = fotosDoSite();
     // fotos da formatura (depois do evento, antes das do ano)
-    var formPh = ENCERRADO ? fotosDoProjeto('formatura') : [];
+    var formPh = ENCERRADO ? fotosFormatura() : [];
     var fotosForm = formPh.length ? '<section class="faixa fx-branco home-fotos home-fotos-form">' +
       '<div class="cont fotos-in">' +
-      '<div class="fotos-col">' + formPh.slice(0, 3).map(function (p, i) {
+      '<div class="fotos-col">' + fotosFormDestaque(6).slice(3, 6).map(function (p, i) {
         return '<span class="fotos-f f' + (i + 1) + '">' + imgFoto(p, '', ' loading="lazy"') + '</span>';
       }).join('') + '</div>' +
       '<div class="fotos-txt"><span class="eyebrow">' + esc(db.event.dateLabel || '14/11/2026') + ' · Formatura</span>' +
@@ -2009,12 +2009,36 @@
     return fotosDoSite();
   }
 
+  /* fotos do fotógrafo (formatura-fotos.js): ficam no próprio site, em
+     img/formatura/g (1600 px) e img/formatura/m (miniatura). Cada uma vira a
+     tupla de foto do site, com a miniatura em [6]. As enviadas pelo painel
+     (álbum "formatura") entram depois delas.                              */
+  var FORM_DESTAQUES = ['f621', 'f564', 'f591', 'f302', 'f206', 'f602'];   // capa, início e banner
+  var fotosFormFixas = null;
+  function fotosFormatura() {
+    if (!fotosFormFixas) fotosFormFixas = (window.IDL_FOTOS_FORMATURA || []).map(function (x) {
+      return ['img/formatura/g/' + x[0] + '.webp', x[1] ? 2 : 1, '', null, false, 'formatura', 'img/formatura/m/' + x[0] + '.webp', x[0]];
+    });
+    return fotosFormFixas.concat(fotosDoProjeto('formatura'));
+  }
+  function fotosFormDestaque(n) {
+    var todas = fotosFormatura(), out = [];
+    FORM_DESTAQUES.forEach(function (id) { var f = todas.filter(function (p) { return p[7] === id; })[0]; if (f) out.push(f); });
+    todas.forEach(function (p) { if (out.indexOf(p) < 0 && out.length < (n || 3)) out.push(p); });
+    return out.slice(0, n || 3);
+  }
+  function imgMini(p, extra) {
+    if (!p[6]) return imgFoto(p, '', extra);
+    return '<img src="' + esc(p[6]) + '" alt=""' + (extra || '') + '>';
+  }
+  var formVer = 60;   // quantas fotos a página da formatura mostra (cresce com "Mostrar mais")
+
   /* ---- Fotos da Formatura (#/formatura): o álbum do dia 14/11 ----
      As fotos ficam no mesmo banco das outras, marcadas com o álbum
      "formatura"; não entram no mosaico da Trilha.                        */
   function viewFormatura() {
     var f = db.formatura || {};
-    var ph = fotosDoProjeto('formatura');
+    var ph = fotosFormatura();
     var tit = f.title || 'A Formatura da Trilha 2026';
     var lead = f.lead || 'Banca Final e Formatura IDL Tech · ' + (db.event.dateLabel || '14/11/2026') + (db.event.place ? ' · ' + db.event.place : '') + '. A manhã em que os trilheiros apresentaram seus projetos e celebraram a conclusão da Trilha.';
     if (!ph.length) {
@@ -2023,11 +2047,15 @@
         '<p>As fotos da formatura aparecem aqui assim que a organização publicar.</p>' +
         '<button class="btn btn-outline" style="margin-top:14px" data-go="trilha2026">Ver as fotos da Trilha</button></div></div></div>';
     }
-    var capa = ph.filter(function (p) { return p[1] === 2; })[0] || ph[0];
-    var tiles = ph.map(function (p, i) {
-      return '<button class="mtile' + (p[1] === 2 ? ' larga' : '') + '" data-act="lbOpen" data-lb="formatura" data-i="' + i + '" aria-label="Ampliar foto' + (p[2] ? ': ' + esc(p[2]) : '') + '">' +
-        imgFoto(p, null, ' loading="lazy"') + '</button>';
+    var capa = fotosFormDestaque(1)[0] || ph[0];
+    var ver = Math.min(ph.length, formVer);
+    var tiles = ph.slice(0, ver).map(function (p, i) {
+      return '<button class="mtile' + (p[1] === 2 ? ' larga' : '') + '" data-act="lbOpen" data-lb="formatura" data-i="' + i + '" aria-label="Ampliar a foto ' + (i + 1) + (p[2] ? ': ' + esc(p[2]) : '') + '">' +
+        (p[1] === 2 ? imgFoto(p, '', ' loading="lazy" decoding="async"') : imgMini(p, ' loading="lazy" decoding="async"')) + '</button>';
     }).join('');
+    var mais = ver < ph.length ? '<div class="form-mais"><p class="small">Mostrando <b>' + ver + '</b> de ' + ph.length + ' fotos</p>' +
+      '<div class="botoeira"><button class="btn btn-primary" data-act="formMais">Mostrar mais ' + Math.min(60, ph.length - ver) + '</button>' +
+      '<button class="btn btn-outline" data-act="formTodas">Mostrar todas</button></div></div>' : '';
     return '<div class="view">' +
       '<section class="faixa fx-escuro retro-topo">' +
         (capa ? '<span class="retro-foto" aria-hidden="true">' + imgFoto(capa, '') + '</span>' : '') +
@@ -2041,7 +2069,8 @@
       '</section>' +
       '<section class="faixa fx-branco retro-mosaico"><div class="cont">' +
         '<div class="bloco-cab"><div><span class="eyebrow">14 de novembro</span><h2 class="titulo">O dia, foto a foto</h2></div></div>' +
-        '<div class="mosaico">' + tiles + '</div>' +
+        '<div class="mosaico">' + tiles + '</div>' + mais +
+        '<p class="tiny form-credito">Toque numa foto para ver em tamanho grande. Fotos: cobertura oficial da Banca Final e Formatura IDL Tech 2026.</p>' +
       '</div></section>' +
       '<section class="faixa fx-escuro retro-fim">' + sementesNoAr(4) + '<div class="cont voto-in">' +
         '<span class="eyebrow">Trilha 2026</span>' +
@@ -3692,7 +3721,7 @@
       ['evento', 'i-cal', 'Evento', 'Nome, data e local que aparecem no site.'],
       ['projetos', 'i-grid', 'Projetos', db.projects.length + ' projetos: textos, trilheiros e fotos das equipes.'],
       ['herois', 'i-spark', 'Heróis', nHerois() + ' Heróis: história, inspiração, ilustração e vídeo.'],
-      ['formatura', 'i-eye', 'Fotos da formatura', fotosDoProjeto('formatura').length + ' fotos do dia 14/11.'],
+      ['formatura', 'i-eye', 'Fotos da formatura', fotosFormatura().length + ' fotos do dia 14/11.'],
       ['retro', 'i-eye', 'Fotos da Trilha', fotosGerais().length + ' fotos do ano (mais as das equipes).'],
       ['dados', 'i-save', 'Dados e backup', 'Exportar e importar o conteúdo.'],
       ['a2026', 'i-key', 'Arquivo 2026', 'Votos do público, notas e decisão da banca, apresentação, roteiro, pulseiras e camisas.']
@@ -3706,7 +3735,7 @@
         '<div class="stat"><div class="sv">' + nProjetos() + '</div><div class="sl">Projetos</div></div>' +
         '<div class="stat"><div class="sv">' + nTrilheiros() + '</div><div class="sl">Trilheiros</div></div>' +
         '<div class="stat"><div class="sv">' + nHerois() + '</div><div class="sl">Heróis</div></div>' +
-        '<div class="stat"><div class="sv">' + fotosDoProjeto('formatura').length + '</div><div class="sl">Fotos da formatura</div></div>' +
+        '<div class="stat"><div class="sv">' + fotosFormatura().length + '</div><div class="sl">Fotos da formatura</div></div>' +
       '</div>' +
       '<div class="painelinho stack" style="gap:6px"><span class="eyebrow">Vencedores no site</span>' +
         '<p class="small" style="margin:0"><b>Herói da Trilha (público):</b> ' + esc(hv) + '<br><b>Projetos destaque (banca):</b> ' + esc(bs) + '</p></div>' +
@@ -3721,6 +3750,7 @@
     return '<div class="stack-lg">' +
       '<form id="formForm" class="stack">' +
         '<h2 class="h2">Fotos da formatura</h2>' +
+        '<p class="small"><b>As ' + (window.IDL_FOTOS_FORMATURA || []).length + ' fotos do fotógrafo já estão no site</b> (ficam junto com o código, em img/formatura). Abaixo ficam só as fotos extras que vocês acrescentarem pelo painel; elas aparecem depois das do fotógrafo.</p>' +
         '<p class="small">É a aba <b>Formatura</b> do site: só as fotos do dia 14/11. As fotos do ano ficam em <b>Fotos da Trilha</b>; o botão <b>→ A Trilha</b> / <b>→ Formatura</b> passa uma foto de um álbum para o outro. A primeira foto que ocupa duas colunas vira a capa.</p>' +
         fieldText('ftitle', 'Título da página', f.title || '') +
         fieldArea('flead', 'Texto de abertura (vazio = texto padrão)', f.lead || '') +
@@ -7758,7 +7788,7 @@
       return { img: x.hero.image, tag: 'Público', nome: String(x.hero.name).split(/\s+[—–-]\s+/)[0], go: 'heroi/' + x.hero.id };
     }).concat(bs.map(function (o) { return { img: o.image, tag: o.pos + 'º lugar', nome: o.name, go: o.go }; }));
     // ao lado: as fotos da formatura (enquanto não houver, as fotos da Trilha)
-    var fotos = fotosDoProjeto('formatura');
+    var fotos = fotosFormDestaque(3);
     if (!fotos.length) fotos = fotosGerais();
     var lado = fotos.length
       ? '<div class="dv-fotos n' + Math.min(3, fotos.length) + '" aria-hidden="true">' + fotos.slice(0, 3).map(function (p, k) { return '<span class="dv-foto f' + (k + 1) + '">' + imgFoto(p, '') + '</span>'; }).join('') + '</div>'
@@ -8111,7 +8141,7 @@
   var lb = { i: null, escopo: 'aba' };
   // fotos que o visor percorre: as da aba Fotos (com o filtro escolhido) ou as de uma equipe
   function listaLb() {
-    if (lb.escopo === 'formatura') return fotosDoProjeto('formatura');
+    if (lb.escopo === 'formatura') return fotosFormatura();
     if (/^prj:/.test(lb.escopo || '')) return fotosDoProjeto(lb.escopo.slice(4));
     return fotosDaAba();
   }
@@ -8810,6 +8840,8 @@
       toast(urls.length === 1 ? 'Foto acrescentada.' : urls.length + ' fotos acrescentadas.');
       render();
     }
+    else if (act === 'formMais') { formVer += 60; var yF = window.scrollY; render(); window.scrollTo(0, yF); }
+    else if (act === 'formTodas') { formVer = 100000; var yT = window.scrollY; render(); window.scrollTo(0, yT); }
     else if (act === 'arqAba') { arq.aba = el.getAttribute('data-a'); render(); }
     else if (act === 'arqRecarregar') { arq.erro = ''; arqCarregar(); }
     else if (act === 'arqSlide') { arq.slide = Math.max(0, arq.slide + (+el.getAttribute('data-d') || 0)); render(); }

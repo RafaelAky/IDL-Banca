@@ -3841,3 +3841,7 @@ html[data-tema="escuro"] .selo-premio.sp-pub { background: #241739; border-color
   .dv-card b { font-size: 11.5px; }
   .dv-card em { font-size: 9.5px; letter-spacing: .04em; }
 }
+/* página Fotos da formatura: mais fotos aos poucos */
+.form-mais { display: grid; justify-items: center; gap: 10px; margin-top: 26px; text-align: center; }
+.form-mais .small { margin: 0; }
+.form-credito { margin-top: 18px; text-align: center; color: var(--c-texto-2); }
