@@ -3845,3 +3845,16 @@ html[data-tema="escuro"] .selo-premio.sp-pub { background: #241739; border-color
 .form-mais { display: grid; justify-items: center; gap: 10px; margin-top: 26px; text-align: center; }
 .form-mais .small { margin: 0; }
 .form-credito { margin-top: 18px; text-align: center; color: var(--c-texto-2); }
+/* topo das páginas de fotos (Formatura e A Trilha): leitura do texto sobre a foto */
+.retro-foto img { opacity: .55; }
+.retro-foto::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(28, 3, 62, .94) 0%, rgba(34, 4, 76, .82) 38%, rgba(46, 0, 106, .35) 70%, rgba(46, 0, 106, .15) 100%),
+    linear-gradient(0deg, rgba(20, 2, 46, .85) 0%, rgba(20, 2, 46, 0) 55%); }
+.retro-topo .retro-in { position: relative; z-index: 1; }
+.retro-topo .titulo-pag { text-shadow: 0 2px 18px rgba(10, 0, 30, .55); }
+.retro-topo .lead { color: #fff; max-width: 46ch; text-shadow: 0 1px 10px rgba(10, 0, 30, .7); }
+.retro-topo .eyebrow, .retro-topo .topo-nota, .retro-topo .voltar { text-shadow: 0 1px 8px rgba(10, 0, 30, .7); }
+@media (max-width: 759px) {
+  .retro-foto::after { background: linear-gradient(0deg, rgba(20, 2, 46, .96) 0%, rgba(28, 3, 62, .85) 55%, rgba(46, 0, 106, .45) 100%); }
+}
