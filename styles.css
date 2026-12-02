@@ -3858,3 +3858,9 @@ html[data-tema="escuro"] .selo-premio.sp-pub { background: #241739; border-color
 @media (max-width: 759px) {
   .retro-foto::after { background: linear-gradient(0deg, rgba(20, 2, 46, .96) 0%, rgba(28, 3, 62, .85) 55%, rgba(46, 0, 106, .45) 100%); }
 }
+/* visor de fotos: baixar em JPG */
+.lbtop-acoes { display: inline-flex; align-items: center; gap: .4rem; }
+.lbbaixar { display: inline-flex; align-items: center; gap: .4rem; min-height: 40px; padding: 0 1rem; border-radius: var(--r-pill); border: 1.5px solid rgba(255,255,255,.5); color: #fff; font-weight: 600; font-size: var(--t-peq); }
+.lbbaixar:hover:not(:disabled) { background: #fff; color: var(--c-roxo); }
+.lbbaixar:disabled { opacity: .7; }
+.lbbaixar svg { width: 18px; height: 18px; }

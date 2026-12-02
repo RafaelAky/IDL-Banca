@@ -8186,13 +8186,43 @@
       '</div></div>';
   }
 
+  /* baixar a foto aberta no visor, em JPG: o navegador redesenha a foto
+     grande num canvas e salva como .jpg (sem arquivos extras no site)  */
+  var lbBaixando = false;
+  function lbBaixar() {
+    var ph = listaLb(), p = ph[lb.i]; if (!p || lbBaixando) return;
+    var src = p[0] || (p[3] && nuvem.dados[p[3]]) || '';
+    if (!src) { toast('A foto ainda está carregando. Tente de novo em instantes.'); return; }
+    var nome = (lb.escopo === 'formatura' ? 'formatura-idl-2026-' + (p[7] || ('foto-' + (lb.i + 1))) : 'trilha-idl-2026-foto-' + (lb.i + 1)) + '.jpg';
+    lbBaixando = true; renderOverlay();
+    var fim = function (msg) { lbBaixando = false; if (lb.i != null) renderOverlay(); if (msg) toast(msg); };
+    var im = new Image();
+    if (!/^(data:|blob:)/.test(src) && !/^(\.?\/)?img\//.test(src)) im.crossOrigin = 'anonymous';
+    im.onload = function () {
+      try {
+        var cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight;
+        var cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(im, 0, 0);
+        cv.toBlob(function (b) {
+          if (!b) { window.open(src, '_blank'); fim(); return; }
+          var url = URL.createObjectURL(b), a = document.createElement('a');
+          a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+          fim('Foto baixada: ' + nome);
+        }, 'image/jpeg', 0.92);
+      } catch (e) { window.open(src, '_blank'); fim(); }   // foto de outro site que não deixa converter: abre para salvar
+    };
+    im.onerror = function () { fim('Não consegui baixar esta foto agora.'); };
+    im.src = src;
+  }
+
   function lightbox() {
     var ph = listaLb();
     var p = ph[lb.i];
     if (!p) return '';
     return '<div class="lb" id="lbBox" role="dialog" aria-modal="true" aria-label="Foto ampliada">' +
       '<div class="lbtop"><span>' + (lb.i + 1) + ' de ' + ph.length + '</span>' +
-      '<button class="lbclose" data-act="lbClose" aria-label="Fechar">' + ico('i-x') + '</button></div>' +
+      '<span class="lbtop-acoes"><button class="lbbaixar" data-act="lbBaixar"' + (lbBaixando ? ' disabled' : '') + '>' + ico('i-save') + (lbBaixando ? ' Preparando…' : ' Baixar JPG') + '</button>' +
+      '<button class="lbclose" data-act="lbClose" aria-label="Fechar">' + ico('i-x') + '</button></span></div>' +
       '<div class="lbimg">' + imgFoto(p) + '</div>' +
       '<div class="lbcap">' +
       ((p[2] || p[5]) ? '<p class="lbleg">' + esc(p[2] || '') + (p[5] && byId(p[5]) ? (p[2] ? ' · ' : '') + '<b>' + esc(byId(p[5]).name) + '</b>' : '') + '</p>' : '') +
@@ -8577,6 +8607,7 @@
       renderOverlay();
     }
     else if (act === 'vidClose') { vid.id = null; vid.nome = ''; renderOverlay(); }
+    else if (act === 'lbBaixar') lbBaixar();
     else if (act === 'lbPrev' || act === 'lbNext') {
       var n = listaLb().length;
       if (n) lb.i = ((lb.i + (act === 'lbNext' ? 1 : -1)) % n + n) % n;
