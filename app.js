@@ -1571,6 +1571,8 @@
   function galeriaEquipe(p) {
     var fs = fotosDoProjeto(p.id);
     if (!fs.length) return '';
+    if (!fotosLiberadas()) return '<section class="detail-sec fotos-equipe">' + sechead('', 'Fotos da equipe') +
+      '<p class="small">As fotos são só para as famílias e para quem participou. <a href="#/trilha2026">Entrar com a senha das fotos</a></p></section>';
     return '<section class="detail-sec fotos-equipe">' + sechead('', 'Fotos da equipe') +
       '<div class="galeria">' + fs.map(function (f, i) {
         return '<figure class="gal-item">' +
@@ -2013,7 +2015,8 @@
      img/formatura/g (1600 px) e img/formatura/m (miniatura). Cada uma vira a
      tupla de foto do site, com a miniatura em [6]. As enviadas pelo painel
      (álbum "formatura") entram depois delas.                              */
-  var FORM_DESTAQUES = ['f621', 'f564', 'f591', 'f302', 'f206', 'f602'];   // capa, início e banner
+  var FORM_DESTAQUES = ['f621', 'f564', 'f591', 'f302', 'f206', 'f602'];   // capa da página da formatura
+  var BANNER_VENC = ['f626', 'f562', 'f584'];   // banner dos vencedores na tela inicial: a grande à esquerda e as duas à direita
   var fotosFormFixas = null;
   function fotosFormatura() {
     if (!fotosFormFixas) fotosFormFixas = (window.IDL_FOTOS_FORMATURA || []).map(function (x) {
@@ -2021,9 +2024,9 @@
     });
     return fotosFormFixas.concat(fotosDoProjeto('formatura'));
   }
-  function fotosFormDestaque(n) {
+  function fotosFormDestaque(n, lista) {
     var todas = fotosFormatura(), out = [];
-    FORM_DESTAQUES.forEach(function (id) { var f = todas.filter(function (p) { return p[7] === id; })[0]; if (f) out.push(f); });
+    (lista || FORM_DESTAQUES).forEach(function (id) { var f = todas.filter(function (p) { return p[7] === id; })[0]; if (f) out.push(f); });
     todas.forEach(function (p) { if (out.indexOf(p) < 0 && out.length < (n || 3)) out.push(p); });
     return out.slice(0, n || 3);
   }
@@ -2036,6 +2039,52 @@
   /* ---- Fotos da Formatura (#/formatura): o álbum do dia 14/11 ----
      As fotos ficam no mesmo banco das outras, marcadas com o álbum
      "formatura"; não entram no mosaico da Trilha.                        */
+  /* ---- Senha das fotos (Formatura, A Trilha e fotos das equipes) ----
+     Uma senha só, passada às famílias. Fica no Supabase embaralhada.
+     Quem acerta guarda neste aparelho a "versão" da senha; se a organização
+     trocar a senha no painel, a versão muda e o aparelho pede de novo.   */
+  var fotosAc = { checado: false, ocupado: false, erro: '' };
+  function fotosLiberadas() {
+    if (localState.admin || !remote.on) return true;
+    if (localState.fotosV && !fotosAc.checado) {
+      fotosAc.checado = true;
+      sbRpc('fotos_versao', {}).then(function (v) {
+        if (typeof v === 'number' && v !== localState.fotosV) { localState.fotosV = 0; saveLocal(); render(); }
+      }).catch(function () {});
+    }
+    return !!localState.fotosV;
+  }
+  function viewSenhaFotos() {
+    var form = route.name === 'formatura';
+    return '<div class="view view-faixa">' +
+      faixaTopo('escuro', form ? 'Banca Final e Formatura' : 'Instituto Dente de Leão · IDL Tech', form ? 'Fotos da formatura' : 'A Trilha em 2026',
+        'Para cuidar da imagem dos trilheiros, as fotos são só para as famílias e para quem participou. Digite a senha enviada pela organização.', '', '') +
+      '<div class="corpo"><div class="painel-centro stack">' +
+      '<form id="fotosSenhaForm" class="painelinho painelinho-destaque stack banca-login" novalidate>' +
+      '<div class="field"><label for="fSenha">Senha das fotos</label><input class="big" id="fSenha" type="password" autocomplete="off" placeholder="••••••••"></div>' +
+      (fotosAc.erro ? '<span class="errmsg">' + ico('i-info') + esc(fotosAc.erro) + '</span>' : '') +
+      '<button class="btn btn-primary btn-block btn-lg" type="submit"' + (fotosAc.ocupado ? ' disabled' : '') + '>' + (fotosAc.ocupado ? 'Verificando…' : 'Ver as fotos') + '</button>' +
+      '<p class="tiny">Vale com ou sem espaço, maiúscula ou minúscula. Depois de entrar, este aparelho lembra a senha.</p>' +
+      '</form>' +
+      '<button class="btn btn-ghost btn-sm" data-go="home" style="justify-self:center">Voltar ao site</button>' +
+      '</div></div></div>';
+  }
+  function fotosSenhaSubmit() {
+    var sf = normSenha(($('#fSenha') || {}).value);
+    if (!sf) { fotosAc.erro = 'Digite a senha.'; render(); return; }
+    fotosAc.ocupado = true; fotosAc.erro = ''; render();
+    sbRpc('fotos_entrar', { p_senha: sf }).then(function (r) {
+      fotosAc.ocupado = false;
+      if (r && r.ok) { localState.fotosV = r.v; fotosAc.checado = true; saveLocal(); toast('Pronto! Aproveite as fotos.'); }
+      else fotosAc.erro = 'Senha incorreta. Confira com a organização.';
+      render();
+    }).catch(function (e) {
+      fotosAc.ocupado = false;
+      fotosAc.erro = String(e && e.message) === 'http 404' ? 'O acesso às fotos ainda está sendo configurado. Tente mais tarde.' : 'Sem conexão. Tente de novo.';
+      render();
+    });
+  }
+
   function viewFormatura() {
     var f = db.formatura || {};
     var ph = fotosFormatura();
@@ -3741,6 +3790,12 @@
         '<p class="small" style="margin:0"><b>Herói da Trilha (público):</b> ' + esc(hv) + '<br><b>Projetos destaque (banca):</b> ' + esc(bs) + '</p></div>' +
       '</section>' +
       '<section class="stack"><h3 class="h3">Configuração do site</h3><div class="shortcuts">' + cards + '</div></section>' +
+      '<section class="stack"><h3 class="h3">Senha das fotos</h3>' +
+      '<p class="small">As páginas <b>Formatura</b> e <b>A Trilha</b> e as fotos das equipes pedem esta senha. Passe para as famílias. Quando você troca, todos os aparelhos precisam digitar a nova. Começa como <b>familia2026</b>.</p>' +
+      '<form id="senhaFotosForm" class="row wrap" style="gap:10px;align-items:flex-end">' +
+      '<div class="field" style="flex:1 1 220px"><label for="novaSenhaFotos">Nova senha das fotos</label><input id="novaSenhaFotos" type="text" autocomplete="off" minlength="4"></div>' +
+      '<button class="btn btn-primary" type="submit" style="min-height:53px">' + ico('i-save') + ' Salvar</button></form>' +
+      '</section>' +
       '</div>';
   }
 
@@ -7788,8 +7843,7 @@
       return { img: x.hero.image, tag: 'Público', nome: String(x.hero.name).split(/\s+[—–-]\s+/)[0], go: 'heroi/' + x.hero.id };
     }).concat(bs.map(function (o) { return { img: o.image, tag: o.pos + 'º lugar', nome: o.name, go: o.go }; }));
     // ao lado: as fotos da formatura (enquanto não houver, as fotos da Trilha)
-    var fotos = fotosFormDestaque(3);
-    if (!fotos.length) fotos = fotosGerais();
+    var fotos = fotosFormDestaque(3, BANNER_VENC);
     var lado = fotos.length
       ? '<div class="dv-fotos n' + Math.min(3, fotos.length) + '" aria-hidden="true">' + fotos.slice(0, 3).map(function (p, k) { return '<span class="dv-foto f' + (k + 1) + '">' + imgFoto(p, '') + '</span>'; }).join('') + '</div>'
       : '';
@@ -7834,8 +7888,8 @@
       case 'projeto': return viewProjeto(route.param);
       case 'heroi': return viewHeroi(route.param);
       case 'votacao': return mostraVotacao() ? viewVotacao() : viewHome();
-      case 'trilha2026': return viewRetro();
-      case 'formatura': return viewFormatura();
+      case 'trilha2026': return fotosLiberadas() ? viewRetro() : viewSenhaFotos();
+      case 'formatura': return fotosLiberadas() ? viewFormatura() : viewSenhaFotos();
       case 'trilhei': return viewTrilhei();
       case 'resultado': return viewResultado(localState.admin);
       case 'admin': return viewAdmin();
@@ -9090,6 +9144,16 @@
 
     if (f.matches && f.matches('form.bp-form')) return;
     if (f.id === 'entrarForm') { entrarSubmit(); return; }
+    if (f.id === 'fotosSenhaForm') { fotosSenhaSubmit(); return; }
+    if (f.id === 'senhaFotosForm') {
+      var novaF = normSenha($('#novaSenhaFotos').value);
+      if (novaF.length < 4) { toast('Use pelo menos 4 caracteres.'); return; }
+      sbRpc('definir_senha_fotos', { p_chave: localState.adminKey || '', p_nova: novaF }).then(function (r) {
+        if (r && r.ok) { toast('Senha das fotos trocada. Os aparelhos vão pedir a nova.'); $('#novaSenhaFotos').value = ''; }
+        else toast(r && r.erro === 'senha_repetida' ? 'Use uma senha diferente das senhas do painel.' : 'Não consegui trocar a senha.');
+      }).catch(function (e) { toast(String(e && e.message) === 'http 404' ? 'Rode o supabase.sql mais recente.' : 'Sem conexão com o servidor.'); });
+      return;
+    }
     if (f.classList && f.classList.contains('pul-form')) { pulSalvar(f); return; }
     if (f.classList && f.classList.contains('cam-form')) { camSalvar(f); return; }
     if (f.classList && f.classList.contains('pul-import')) { pulImportar(f); return; }

@@ -48,6 +48,7 @@ create table if not exists public.config_privada (
 );
 -- senha da banca (jurados), guardada só como código embaralhado
 alter table public.config_privada add column if not exists chave_banca_hash text;
+alter table public.config_privada add column if not exists chave_mc_hash text;   -- senha da apresentadora (#/mc)
 
 -- avaliações da banca: uma nota e um comentário por jurado e por equipe
 create table if not exists public.avaliacoes (
@@ -187,6 +188,17 @@ set search_path = public, extensions as $$
 $$;
 revoke all on function public._chave_ok(text) from public, anon, authenticated;
 
+-- senha da apresentadora (página #/mc): passa os slides e edita as falas do roteiro
+create or replace function public._mc_ok(p_chave text)
+returns boolean language sql stable security definer
+set search_path = public, extensions as $$
+  select coalesce(p_chave, '') <> ''
+     and exists (select 1 from public.config_privada c
+                 where c.chave_mc_hash is not null
+                   and c.chave_mc_hash = extensions.crypt(p_chave, c.chave_mc_hash));
+$$;
+revoke all on function public._mc_ok(text) from public, anon, authenticated;
+
 -- telão: aceita a senha da organização OU o código do link secreto do telão
 -- (/#/telao/acesso-...). Com o código, só dá para trocar slide e ligar a pausa.
 -- Aqui fica só o "hash" do código; o código em si não está no repositório.
@@ -194,6 +206,7 @@ create or replace function public._telao_ok(p_chave text)
 returns boolean language sql stable security definer
 set search_path = public, extensions as $$
   select public._chave_ok(p_chave)
+      or public._mc_ok(p_chave)   -- a apresentadora também passa os slides
       or encode(extensions.digest(coalesce(p_chave, ''), 'sha256'), 'hex') = '583c5b6690b48477ccc8d9b3ec456e5e6440649a76889cc1693f9003abb751ab';
 $$;
 revoke all on function public._telao_ok(text) from public, anon, authenticated;
@@ -445,6 +458,7 @@ returns jsonb language sql stable security definer
 set search_path = public, extensions as $$
   select case when public._chave_ok(p_senha) then jsonb_build_object('ok', true, 'papel', 'admin')
               when public._banca_ok(p_senha) then jsonb_build_object('ok', true, 'papel', 'banca')
+              when public._mc_ok(p_senha) then jsonb_build_object('ok', true, 'papel', 'mc')
               else jsonb_build_object('ok', false) end;
 $$;
 
@@ -806,7 +820,9 @@ begin
   if not public._chave_ok(p_chave) then return jsonb_build_object('ok', false, 'erro', 'chave_invalida'); end if;
   update public.fotos f set
     legenda = coalesce(i->>'legenda', f.legenda),
-    larga   = coalesce((i->>'larga')::boolean, f.larga)
+    larga   = coalesce((i->>'larga')::boolean, f.larga),
+    -- "projeto": move a foto de álbum ('' = A Trilha, 'formatura' = Formatura, id = equipe)
+    projeto_id = case when i ? 'projeto' then nullif(i->>'projeto', '') else f.projeto_id end
   from jsonb_array_elements(coalesce(p_itens, '[]'::jsonb)) as i
   where f.id = (i->>'id')::uuid;
   return jsonb_build_object('ok', true);
@@ -1076,9 +1092,43 @@ begin
   return jsonb_build_object('ok', true, 'itens', coalesce((
     select jsonb_agg(jsonb_build_object('id', p.id, 'nome', p.nome, 'grupo', p.grupo, 'entregue', p.entregue,
                                         'em', p.entregue_em, 'por', p.entregue_por,
-                                        'camisa', c.nome, 'camisa_tam', c.tamanho, 'camisa_ok', c.entregue) order by p.ordem, p.nome)
-      from public.pulseiras p left join public.camisas c on c.id = p.camisa_id), '[]'::jsonb));
+                                        'camisa_id', p.camisa_id, 'camisa', c.nome, 'camisa_tam', c.tamanho, 'camisa_ok', c.entregue) order by p.ordem, p.nome)
+      from public.pulseiras p left join public.camisas c on c.id = p.camisa_id), '[]'::jsonb),
+    -- camisas que ainda não estão ligadas a nenhuma pulseira (para vincular na edição)
+    'livres', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'nome', c.nome, 'tamanho', c.tamanho) order by c.nome)
+      from public.camisas c where not exists (select 1 from public.pulseiras p where p.camisa_id = c.id)), '[]'::jsonb));
 end $$;
+
+-- camisa de quem está na lista de pulseiras: troca o tamanho e/ou o vínculo.
+-- p_camisa: null = mantém o vínculo; '' = sem camisa; '*novo' = cria uma camisa
+-- com o nome da pessoa; id = liga a essa camisa. p_tamanho: null = mantém.
+create or replace function public.pulseira_camisa(p_chave text, p_id text, p_camisa text, p_tamanho text)
+returns jsonb language plpgsql security definer
+set search_path = public, extensions as $$
+declare pu public.pulseiras; alvo text; t text := upper(coalesce(trim(p_tamanho), ''));
+begin
+  if not public._chave_ok(p_chave) then return jsonb_build_object('ok', false, 'erro', 'chave_invalida'); end if;
+  select * into pu from public.pulseiras where id = p_id;
+  if not found then return jsonb_build_object('ok', false, 'erro', 'nao_encontrado'); end if;
+  if p_tamanho is not null and t not in ('', 'PP', 'P', 'M', 'G', 'GG', 'XG') then return jsonb_build_object('ok', false, 'erro', 'tamanho_invalido'); end if;
+  alvo := pu.camisa_id;
+  if p_camisa is not null then
+    if p_camisa = '' then alvo := null;
+    elsif p_camisa = '*novo' then
+      alvo := 'cam_' || substr(md5(random()::text || clock_timestamp()::text), 1, 10);
+      insert into public.camisas (id, nome, tamanho, ordem, entregue, entregue_em)
+      values (alvo, pu.nome, case when p_tamanho is null then '' else t end, coalesce((select max(ordem) from public.camisas), 0) + 1,
+              pu.entregue, case when pu.entregue then now() else null end);
+    else
+      if not exists (select 1 from public.camisas where id = p_camisa) then return jsonb_build_object('ok', false, 'erro', 'camisa_invalida'); end if;
+      alvo := p_camisa;
+    end if;
+    update public.pulseiras set camisa_id = alvo where id = p_id;
+  end if;
+  if alvo is not null and p_tamanho is not null then update public.camisas set tamanho = t where id = alvo; end if;
+  return jsonb_build_object('ok', true, 'camisa_id', alvo);
+end $$;
+grant execute on function public.pulseira_camisa(text, text, text, text) to anon, authenticated;
 
 -- nome para comparar as duas listas: minúsculas, sem acento e com um espaço só
 create or replace function public._nome_chave(p text)
@@ -1182,4 +1232,187 @@ end $$;
 
 grant execute on function public.pulseiras_listar(text), public.pulseira_marcar(text, text, boolean, text),
   public.pulseira_salvar(text, text, text, text), public.pulseiras_importar(text, jsonb), public.pulseira_apagar(text, text) to anon, authenticated;
+notify pgrst, 'reload schema';
+
+-- =====================================================================
+-- ROTEIRO DA APRESENTADORA (#/mc) · falas por slide
+-- O texto inicial está no site (roteiro-mc.js). Aqui fica só o que for
+-- editado, slide a slide: { "<chave do slide>": [ {k, q, t}, ... ] }.
+-- Lê e grava com a senha da organização ou a da apresentadora.
+-- =====================================================================
+create table if not exists public.roteiro_mc (
+  id int primary key default 1 check (id = 1),
+  falas jsonb not null default '{}'::jsonb,
+  versao int not null default 0,
+  atualizado_em timestamptz not null default now()
+);
+alter table public.roteiro_mc enable row level security;
+revoke all on public.roteiro_mc from anon, authenticated;
+insert into public.roteiro_mc (id) values (1) on conflict (id) do nothing;
+update public.config_privada set chave_mc_hash = coalesce(chave_mc_hash, extensions.crypt('roteiro2026', extensions.gen_salt('bf'))) where id = 1;
+
+create or replace function public.roteiro_ler(p_chave text)
+returns jsonb language plpgsql stable security definer
+set search_path = public, extensions as $$
+declare r public.roteiro_mc;
+begin
+  if not (public._chave_ok(p_chave) or public._mc_ok(p_chave)) then return jsonb_build_object('ok', false, 'erro', 'chave_invalida'); end if;
+  select * into r from public.roteiro_mc where id = 1;
+  return jsonb_build_object('ok', true, 'falas', coalesce(r.falas, '{}'::jsonb), 'versao', coalesce(r.versao, 0), 'em', r.atualizado_em);
+end $$;
+
+-- grava as falas de UM slide (p_linhas null = volta ao texto original)
+create or replace function public.roteiro_salvar(p_chave text, p_slide text, p_linhas jsonb)
+returns jsonb language plpgsql security definer
+set search_path = public, extensions as $$
+declare v int; k text := left(trim(coalesce(p_slide, '')), 80);
+begin
+  if not (public._chave_ok(p_chave) or public._mc_ok(p_chave)) then return jsonb_build_object('ok', false, 'erro', 'chave_invalida'); end if;
+  if k = '' then return jsonb_build_object('ok', false, 'erro', 'slide_invalido'); end if;
+  if p_linhas is not null and (jsonb_typeof(p_linhas) <> 'array' or length(p_linhas::text) > 60000) then
+    return jsonb_build_object('ok', false, 'erro', 'falas_invalidas');
+  end if;
+  insert into public.roteiro_mc (id) values (1) on conflict (id) do nothing;
+  update public.roteiro_mc set
+    falas = case when p_linhas is null then falas - k else jsonb_set(falas, array[k], p_linhas, true) end,
+    versao = versao + 1, atualizado_em = now()
+  where id = 1 returning versao into v;
+  return jsonb_build_object('ok', true, 'versao', v);
+end $$;
+
+-- troca a senha da apresentadora (pelo painel, com a senha da organização)
+create or replace function public.definir_senha_mc(p_chave text, p_nova text)
+returns jsonb language plpgsql security definer
+set search_path = public, extensions as $$
+begin
+  if not public._chave_ok(p_chave) then return jsonb_build_object('ok', false, 'erro', 'chave_invalida'); end if;
+  if length(trim(coalesce(p_nova, ''))) < 4 then return jsonb_build_object('ok', false, 'erro', 'senha_curta'); end if;
+  if public._chave_ok(trim(p_nova)) or public._banca_ok(trim(p_nova)) then return jsonb_build_object('ok', false, 'erro', 'senha_repetida'); end if;
+  update public.config_privada set chave_mc_hash = extensions.crypt(trim(p_nova), extensions.gen_salt('bf')) where id = 1;
+  return jsonb_build_object('ok', true);
+end $$;
+
+revoke all on function public.roteiro_ler(text), public.roteiro_salvar(text, text, jsonb), public.definir_senha_mc(text, text) from public;
+grant execute on function public.roteiro_ler(text), public.roteiro_salvar(text, text, jsonb), public.definir_senha_mc(text, text) to anon, authenticated;
+notify pgrst, 'reload schema';
+
+-- =====================================================================
+-- ARQUIVO 2026 · retrato de como tudo ficou no fim da Banca (14/11/2026)
+-- Votos do público (só as contagens; os CPFs embaralhados não entram),
+-- avaliações e decisão da banca, apresentação, roteiro da apresentadora,
+-- pulseiras e camisas. É gravado UMA vez (rodar de novo não sobrescreve),
+-- então continua valendo mesmo se os votos forem zerados no ano que vem.
+-- Só a organização lê (aba 2026 do painel).
+-- =====================================================================
+create table if not exists public.arquivo (
+  ano       int primary key,
+  dados     jsonb not null,
+  criado_em timestamptz not null default now()
+);
+alter table public.arquivo enable row level security;
+revoke all on public.arquivo from anon, authenticated;
+
+create or replace function public._arquivo_montar()
+returns jsonb language sql stable security definer
+set search_path = public, extensions as $$
+  select jsonb_build_object(
+    'gerado_em', now(),
+    'publico', jsonb_build_object(
+      'total', (select count(*) from public.votos),
+      'projetos', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'nome', x.nome, 'votos', x.votos) order by x.votos desc, x.nome)
+        from (select p.id, p.nome, count(v.hash)::int as votos from public.projetos p left join public.votos v on v.projeto_id = p.id
+              group by p.id, p.nome, p.elegivel having p.elegivel or count(v.hash) > 0) x), '[]'::jsonb),
+      'primeiro', (select min(criado_em) from public.votos),
+      'ultimo', (select max(criado_em) from public.votos)),
+    'banca', jsonb_build_object(
+      'avaliacoes', coalesce((select jsonb_agg(jsonb_build_object('jurado', a.jurado, 'projeto', a.projeto_id, 'nota', a.nota, 'notas', a.notas,
+                                 'comentario', a.comentario, 'em', a.atualizado_em) order by a.jurado, a.projeto_id) from public.avaliacoes a), '[]'::jsonb),
+      'medias', public._medias_banca(),
+      'decisao', coalesce((select jsonb_agg(jsonb_build_object('jurado', d.jurado, 'posicao', d.posicao, 'projeto', d.projeto_id, 'em', d.em) order by d.jurado, d.posicao)
+                           from public.decisao_banca d), '[]'::jsonb),
+      'pontos', coalesce((select jsonb_agg(jsonb_build_object('projeto', projeto_id, 'pontos', pontos, 'primeiros', primeiros, 'jurados', jurados) order by pontos desc)
+                          from public._pontos_banca()), '[]'::jsonb),
+      'vencedores', public._vencedor_banca_lista()),
+    'apresentacao', (select c.dados->'apresentacao' from public.conteudo c where c.id = 1),
+    'roteiro_mc', (select r.falas from public.roteiro_mc r where r.id = 1),
+    'pulseiras', coalesce((select jsonb_agg(jsonb_build_object('nome', p.nome, 'grupo', p.grupo, 'entregue', p.entregue, 'em', p.entregue_em,
+                              'por', p.entregue_por, 'camisa', c.nome, 'camisa_tam', c.tamanho) order by p.nome)
+                           from public.pulseiras p left join public.camisas c on c.id = p.camisa_id), '[]'::jsonb),
+    'camisas', coalesce((select jsonb_agg(jsonb_build_object('nome', c.nome, 'tamanho', c.tamanho, 'entregue', c.entregue, 'em', c.entregue_em, 'por', c.entregue_por) order by c.nome)
+                         from public.camisas c), '[]'::jsonb));
+$$;
+revoke all on function public._arquivo_montar() from public, anon, authenticated;
+
+-- grava o retrato de 2026 só se ainda não existir
+insert into public.arquivo (ano, dados) select 2026, public._arquivo_montar()
+on conflict (ano) do nothing;
+
+create or replace function public.arquivo_ler(p_chave text, p_ano int)
+returns jsonb language plpgsql stable security definer
+set search_path = public, extensions as $$
+declare r public.arquivo;
+begin
+  if not public._chave_ok(p_chave) then return jsonb_build_object('ok', false, 'erro', 'chave_invalida'); end if;
+  select * into r from public.arquivo where ano = p_ano;
+  if not found then return jsonb_build_object('ok', false, 'erro', 'sem_arquivo'); end if;
+  return jsonb_build_object('ok', true, 'ano', r.ano, 'criado_em', r.criado_em, 'dados', r.dados);
+end $$;
+revoke all on function public.arquivo_ler(text, int) from public;
+grant execute on function public.arquivo_ler(text, int) to anon, authenticated;
+
+-- encerrado o evento: votação, banca e decisão fechadas e o telão fora da apresentação
+update public.estado_votacao set votacao_aberta = false, avaliacoes_abertas = false, decisao_aberta = false,
+  revelar_telao = false, revelar_banca = false, slide = null, pausa = false, atualizado_em = now() where id = 1;
+notify pgrst, 'reload schema';
+
+-- ============================================================
+-- Senha das fotos (Formatura, A Trilha e fotos das equipes)
+-- Uma senha só para as famílias. Guardada embaralhada. A "versão" muda
+-- a cada troca, e os aparelhos que já tinham entrado pedem a nova.
+-- Senha inicial: familia2026 (troque pelo painel).
+-- ============================================================
+alter table public.config_privada add column if not exists fotos_senha_hash text;
+alter table public.config_privada add column if not exists fotos_versao int not null default 1;
+update public.config_privada set fotos_senha_hash = extensions.crypt('familia2026', extensions.gen_salt('bf'))
+ where id = 1 and fotos_senha_hash is null;
+
+create or replace function public.fotos_entrar(p_senha text)
+returns jsonb language plpgsql security definer
+set search_path = public, extensions as $$
+declare v int;
+begin
+  select c.fotos_versao into v from public.config_privada c
+   where c.id = 1 and coalesce(p_senha, '') <> '' and c.fotos_senha_hash is not null
+     and c.fotos_senha_hash = extensions.crypt(p_senha, c.fotos_senha_hash);
+  if v is null then
+    perform pg_sleep(0.8);   -- freia quem tenta adivinhar
+    return jsonb_build_object('ok', false);
+  end if;
+  return jsonb_build_object('ok', true, 'v', v);
+end $$;
+
+create or replace function public.fotos_versao()
+returns int language sql stable security definer
+set search_path = public as $$
+  select fotos_versao from public.config_privada where id = 1;
+$$;
+
+create or replace function public.definir_senha_fotos(p_chave text, p_nova text)
+returns jsonb language plpgsql security definer
+set search_path = public, extensions as $$
+begin
+  if not public._chave_ok(p_chave) then return jsonb_build_object('ok', false, 'erro', 'chave_invalida'); end if;
+  if length(trim(coalesce(p_nova, ''))) < 4 then return jsonb_build_object('ok', false, 'erro', 'senha_curta'); end if;
+  if public._chave_ok(trim(p_nova)) or public._banca_ok(trim(p_nova)) or public._mc_ok(trim(p_nova)) then
+    return jsonb_build_object('ok', false, 'erro', 'senha_repetida');
+  end if;
+  update public.config_privada
+     set fotos_senha_hash = extensions.crypt(trim(p_nova), extensions.gen_salt('bf')),
+         fotos_versao = fotos_versao + 1
+   where id = 1;
+  return jsonb_build_object('ok', true);
+end $$;
+
+revoke all on function public.fotos_entrar(text), public.fotos_versao(), public.definir_senha_fotos(text, text) from public;
+grant execute on function public.fotos_entrar(text), public.fotos_versao(), public.definir_senha_fotos(text, text) to anon, authenticated;
 notify pgrst, 'reload schema';
