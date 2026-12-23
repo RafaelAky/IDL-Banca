@@ -1369,12 +1369,10 @@ notify pgrst, 'reload schema';
 -- Senha das fotos (Formatura, A Trilha e fotos das equipes)
 -- Uma senha só para as famílias. Guardada embaralhada. A "versão" muda
 -- a cada troca, e os aparelhos que já tinham entrado pedem a nova.
--- Senha inicial: familia2026 (troque pelo painel).
+-- Senha inicial: trilhei2026 (pode trocar pelo painel).
 -- ============================================================
 alter table public.config_privada add column if not exists fotos_senha_hash text;
 alter table public.config_privada add column if not exists fotos_versao int not null default 1;
-update public.config_privada set fotos_senha_hash = extensions.crypt('familia2026', extensions.gen_salt('bf'))
- where id = 1 and fotos_senha_hash is null;
 
 create or replace function public.fotos_entrar(p_senha text)
 returns jsonb language plpgsql security definer
@@ -1415,4 +1413,33 @@ end $$;
 
 revoke all on function public.fotos_entrar(text), public.fotos_versao(), public.definir_senha_fotos(text, text) from public;
 grant execute on function public.fotos_entrar(text), public.fotos_versao(), public.definir_senha_fotos(text, text) to anon, authenticated;
+notify pgrst, 'reload schema';
+
+-- a senha da organização não pode ser igual à das fotos
+create or replace function public.definir_senha_admin(p_chave text, p_nova text)
+returns jsonb language plpgsql security definer
+set search_path = public, extensions as $$
+begin
+  if not public._chave_ok(p_chave) then return jsonb_build_object('ok', false, 'erro', 'chave_invalida'); end if;
+  if length(trim(coalesce(p_nova, ''))) < 6 then return jsonb_build_object('ok', false, 'erro', 'senha_curta'); end if;
+  if public._banca_ok(trim(p_nova)) then return jsonb_build_object('ok', false, 'erro', 'igual_banca'); end if;
+  if exists (select 1 from public.config_privada c where c.fotos_senha_hash is not null
+             and c.fotos_senha_hash = extensions.crypt(trim(p_nova), c.fotos_senha_hash)) then
+    return jsonb_build_object('ok', false, 'erro', 'igual_fotos');
+  end if;
+  update public.config_privada set chave_admin_hash = extensions.crypt(trim(p_nova), extensions.gen_salt('bf')) where id = 1;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- define a senha das fotos como trilhei2026 (só se a da organização já não for essa)
+do $$
+begin
+  if public._chave_ok('trilhei2026') then
+    raise exception 'A senha da organização ainda é trilhei2026. Troque-a no Painel (Visão geral > Senha da organização) antes, senão quem tiver a senha das fotos entra no Painel. Depois rode este arquivo de novo.';
+  end if;
+  update public.config_privada
+     set fotos_senha_hash = extensions.crypt('trilhei2026', extensions.gen_salt('bf')),
+         fotos_versao = fotos_versao + 1
+   where id = 1 and (fotos_senha_hash is null or fotos_senha_hash <> extensions.crypt('trilhei2026', fotos_senha_hash));
+end $$;
 notify pgrst, 'reload schema';

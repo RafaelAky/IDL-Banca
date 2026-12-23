@@ -2056,18 +2056,25 @@
   }
   function viewSenhaFotos() {
     var form = route.name === 'formatura';
-    return '<div class="view view-faixa">' +
-      faixaTopo('escuro', form ? 'Banca Final e Formatura' : 'Instituto Dente de Leão · IDL Tech', form ? 'Fotos da formatura' : 'A Trilha em 2026',
-        'Para cuidar da imagem dos trilheiros, as fotos são só para as famílias e para quem participou. Digite a senha enviada pela organização.', '', '') +
-      '<div class="corpo"><div class="painel-centro stack">' +
-      '<form id="fotosSenhaForm" class="painelinho painelinho-destaque stack banca-login" novalidate>' +
-      '<div class="field"><label for="fSenha">Senha das fotos</label><input class="big" id="fSenha" type="password" autocomplete="off" placeholder="••••••••"></div>' +
-      (fotosAc.erro ? '<span class="errmsg">' + ico('i-info') + esc(fotosAc.erro) + '</span>' : '') +
-      '<button class="btn btn-primary btn-block btn-lg" type="submit"' + (fotosAc.ocupado ? ' disabled' : '') + '>' + (fotosAc.ocupado ? 'Verificando…' : 'Ver as fotos') + '</button>' +
-      '<p class="tiny">Vale com ou sem espaço, maiúscula ou minúscula. Depois de entrar, este aparelho lembra a senha.</p>' +
-      '</form>' +
-      '<button class="btn btn-ghost btn-sm" data-go="home" style="justify-self:center">Voltar ao site</button>' +
-      '</div></div></div>';
+    // fundo: colagem das fotos já borrada no próprio arquivo (nenhuma foto nítida é baixada)
+    return '<div class="view">' +
+      '<section class="fotos-trava">' +
+        '<span class="ft-fundo" aria-hidden="true"></span>' +
+        '<div class="cont ft-in">' +
+          '<form id="fotosSenhaForm" class="ft-card stack" novalidate>' +
+            '<span class="ft-ico" aria-hidden="true">' + ico('i-key') + '</span>' +
+            '<span class="eyebrow">' + (form ? 'Banca Final e Formatura · 14/11' : 'Instituto Dente de Leão · IDL Tech') + '</span>' +
+            '<h1 class="h2">' + (form ? 'Fotos da formatura' : 'A Trilha em 2026') + '</h1>' +
+            '<p class="small">Para cuidar da imagem dos trilheiros, as fotos são só para as famílias e para quem participou. Digite a senha enviada pela organização.</p>' +
+            '<div class="field"><label for="fSenha">Senha das fotos</label><input class="big" id="fSenha" type="password" autocomplete="off" placeholder="••••••••"></div>' +
+            (fotosAc.erro ? '<span class="errmsg">' + ico('i-info') + esc(fotosAc.erro) + '</span>' : '') +
+            '<button class="btn btn-primary btn-block btn-lg" type="submit"' + (fotosAc.ocupado ? ' disabled' : '') + '>' + (fotosAc.ocupado ? 'Verificando…' : 'Ver as fotos') + '</button>' +
+            '<p class="tiny">Vale com ou sem espaço, maiúscula ou minúscula. Depois de entrar, este aparelho lembra a senha.</p>' +
+            '<button class="btn btn-ghost btn-sm" type="button" data-go="home" style="justify-self:center">Voltar ao site</button>' +
+          '</form>' +
+        '</div>' +
+      '</section>' +
+      '</div>';
   }
   function fotosSenhaSubmit() {
     var sf = normSenha(($('#fSenha') || {}).value);
@@ -3791,9 +3798,15 @@
       '</section>' +
       '<section class="stack"><h3 class="h3">Configuração do site</h3><div class="shortcuts">' + cards + '</div></section>' +
       '<section class="stack"><h3 class="h3">Senha das fotos</h3>' +
-      '<p class="small">As páginas <b>Formatura</b> e <b>A Trilha</b> e as fotos das equipes pedem esta senha. Passe para as famílias. Quando você troca, todos os aparelhos precisam digitar a nova. Começa como <b>familia2026</b>.</p>' +
+      '<p class="small">As páginas <b>Formatura</b> e <b>A Trilha</b> e as fotos das equipes pedem esta senha. Passe para as famílias. Quando você troca, todos os aparelhos precisam digitar a nova. Começa como <b>trilhei2026</b>.</p>' +
       '<form id="senhaFotosForm" class="row wrap" style="gap:10px;align-items:flex-end">' +
       '<div class="field" style="flex:1 1 220px"><label for="novaSenhaFotos">Nova senha das fotos</label><input id="novaSenhaFotos" type="text" autocomplete="off" minlength="4"></div>' +
+      '<button class="btn btn-primary" type="submit" style="min-height:53px">' + ico('i-save') + ' Salvar</button></form>' +
+      '</section>' +
+      '<section class="stack"><h3 class="h3">Senha da organização</h3>' +
+      '<p class="small">É a senha que abre este painel. Precisa ser diferente da senha das fotos.</p>' +
+      '<form id="senhaAdminForm" class="row wrap" style="gap:10px;align-items:flex-end">' +
+      '<div class="field" style="flex:1 1 220px"><label for="novaSenhaAdmin">Nova senha da organização</label><input id="novaSenhaAdmin" type="text" autocomplete="off" minlength="6"></div>' +
       '<button class="btn btn-primary" type="submit" style="min-height:53px">' + ico('i-save') + ' Salvar</button></form>' +
       '</section>' +
       '</div>';
@@ -9163,7 +9176,7 @@
       if (novaA.length < 6) { toast('Use pelo menos 6 caracteres.'); return; }
       sbRpc('definir_senha_admin', { p_chave: localState.adminKey || '', p_nova: novaA }).then(function (r) {
         if (r && r.ok) { localState.adminKey = novaA; saveLocal(); $('#novaSenhaAdmin').value = ''; toast('Senha da organização trocada. Os outros aparelhos vão pedir a nova.'); }
-        else toast(r && r.erro === 'igual_banca' ? 'A senha da organização não pode ser igual à da banca.' : r && r.erro === 'senha_curta' ? 'Use pelo menos 6 caracteres.' : 'Não consegui trocar a senha.');
+        else toast(r && r.erro === 'igual_banca' ? 'A senha da organização não pode ser igual à da banca.' : r && r.erro === 'igual_fotos' ? 'A senha da organização não pode ser igual à senha das fotos.' : r && r.erro === 'senha_curta' ? 'Use pelo menos 6 caracteres.' : 'Não consegui trocar a senha.');
       }).catch(function (e) { toast(String(e && e.message) === 'http 404' ? 'Rode o supabase.sql mais recente.' : 'Sem conexão com o servidor.'); });
       return;
     }
